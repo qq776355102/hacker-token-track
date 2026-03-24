@@ -15,7 +15,7 @@ export class BlockchainService {
     this.provider = new JsonRpcProvider(rpcUrl);
   }
 
-  async getBlockRange(startTime: Date, endTime: Date): Promise<[number, number]> {
+  async getBlockRange(startTime: Date, endTime: Date): Promise<[number, number, number]> {
     const latestBlock = await this.provider.getBlock('latest');
     if (!latestBlock) throw new Error("Could not fetch latest block");
 
@@ -25,11 +25,15 @@ export class BlockchainService {
     const startTimestamp = Math.floor(startTime.getTime() / 1000);
     const endTimestamp = Math.floor(endTime.getTime() / 1000);
 
-    // Estimate block numbers based on 2s block time
-    const startBlock = currentBlockNumber - Math.floor((currentTimestamp - startTimestamp) / 2);
-    const endBlock = currentBlockNumber - Math.floor((currentTimestamp - endTimestamp) / 2);
+    // Estimate block numbers based on ~2.1s block time for Polygon
+    // If startTimestamp is in the future, it will be capped by currentBlockNumber later
+    const startBlock = currentBlockNumber - Math.floor((currentTimestamp - startTimestamp) / 2.1);
+    const endBlock = currentBlockNumber - Math.floor((currentTimestamp - endTimestamp) / 2.1);
 
-    return [Math.max(0, startBlock), Math.min(currentBlockNumber, endBlock)];
+    const finalStart = Math.max(0, startBlock);
+    const finalEnd = Math.min(currentBlockNumber, endBlock);
+
+    return [finalStart, finalEnd, currentBlockNumber];
   }
 
   async fetchTokenMetadata(tokenAddress: string) {
@@ -42,11 +46,31 @@ export class BlockchainService {
     return { decimals: Number(decimals), symbol, name };
   }
 
+  private async queryFilterWithRetry(contract: Contract, filter: any, fromBlock: number, toBlock: number, retries = 3): Promise<any[]> {
+    for (let i = 0; i < retries; i++) {
+      try {
+        return await contract.queryFilter(filter, fromBlock, toBlock);
+      } catch (error: any) {
+        const isTimeout = error.message?.toLowerCase().includes('timeout') || error.code === -32002;
+        if (isTimeout && i < retries - 1) {
+          const delay = Math.pow(2, i) * 1000;
+          console.warn(`RPC Timeout. Retrying in ${delay}ms... (Attempt ${i + 1}/${retries})`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+          continue;
+        }
+        throw error;
+      }
+    }
+    return [];
+  }
+
   async fetchTransfers(
     tokenAddress: string,
     userAddress: string,
     fromBlock: number,
-    toBlock: number
+    toBlock: number,
+    batchSize: number = 5000,
+    onProgress?: (current: number) => void
   ): Promise<TransferEvent[]> {
     const contract = new Contract(tokenAddress, ERC20_ABI, this.provider);
     
@@ -55,12 +79,31 @@ export class BlockchainService {
     // Fetch transfers where user is recipient
     const receivedFilter = contract.filters.Transfer(null, userAddress);
 
-    const [sentLogs, receivedLogs] = await Promise.all([
-      contract.queryFilter(sentFilter, fromBlock, toBlock),
-      contract.queryFilter(receivedFilter, fromBlock, toBlock)
-    ]);
+    let allLogs: any[] = [];
+    let currentFrom = fromBlock;
 
-    const allLogs = [...sentLogs, ...receivedLogs];
+    while (currentFrom <= toBlock) {
+      const currentTo = Math.min(currentFrom + batchSize - 1, toBlock);
+      
+      try {
+        // Run sequentially if timeout is a concern, but let's try parallel with retry first
+        const [sentLogs, receivedLogs] = await Promise.all([
+          this.queryFilterWithRetry(contract, sentFilter, currentFrom, currentTo),
+          this.queryFilterWithRetry(contract, receivedFilter, currentFrom, currentTo)
+        ]);
+
+        allLogs = [...allLogs, ...sentLogs, ...receivedLogs];
+        
+        if (onProgress) {
+          onProgress(currentTo);
+        }
+        
+        currentFrom = currentTo + 1;
+      } catch (error: any) {
+        console.error(`Failed to fetch logs for block range ${currentFrom}-${currentTo}:`, error);
+        throw error;
+      }
+    }
     
     return allLogs.map((log: any) => ({
       from: log.args[0],

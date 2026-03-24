@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Filter, Calendar, ExternalLink, Copy, CheckCircle2 } from 'lucide-react';
+import { Search, Filter, Calendar, ExternalLink, Copy, CheckCircle2, Download } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -21,6 +21,7 @@ interface SidebarProps {
   onToggleSender: (address: string) => void;
   onToggleRecipient: (address: string) => void;
   onSearch: (address: string) => void;
+  onDownloadCSV: (type: 'senders' | 'recipients') => void;
   tokenSymbol: string;
   startDate: string;
   endDate: string;
@@ -34,6 +35,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   onToggleSender,
   onToggleRecipient,
   onSearch,
+  onDownloadCSV,
   tokenSymbol,
   startDate,
   endDate,
@@ -133,7 +135,15 @@ const Sidebar: React.FC<SidebarProps> = ({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Show Sender</h4>
-            <span className="text-[10px] font-medium text-slate-400">{senders.length} records</span>
+            <div className="flex items-center gap-2">
+              <button 
+                onClick={() => onDownloadCSV('senders')}
+                className="text-[10px] text-blue-600 hover:underline flex items-center gap-1"
+              >
+                <Download size={10} /> CSV
+              </button>
+              <span className="text-[10px] font-medium text-slate-400">{senders.length} records</span>
+            </div>
           </div>
           <table className="w-full text-[11px]">
             <thead className="text-slate-400 border-b border-slate-100">
@@ -157,7 +167,12 @@ const Sidebar: React.FC<SidebarProps> = ({
                       className="rounded border-slate-300"
                     />
                   </td>
-                  <td className="py-2 font-mono text-slate-600">{formatAddress(s.address)}</td>
+                  <td className="py-2 font-mono text-slate-600 flex items-center gap-1">
+                    {formatAddress(s.address)}
+                    <button onClick={() => handleCopy(s.address)} className="opacity-0 group-hover:opacity-100 transition-opacity">
+                      {copied === s.address ? <CheckCircle2 size={10} className="text-green-500" /> : <Copy size={10} />}
+                    </button>
+                  </td>
                   <td className="py-2 text-right text-red-500 font-medium">{s.txn}</td>
                   <td className="py-2 text-right text-slate-700">{s.amount}</td>
                 </tr>
@@ -170,7 +185,15 @@ const Sidebar: React.FC<SidebarProps> = ({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Show Recipient</h4>
-            <span className="text-[10px] font-medium text-slate-400">{recipients.length} records</span>
+            <div className="flex items-center gap-2">
+              <button 
+                onClick={() => onDownloadCSV('recipients')}
+                className="text-[10px] text-blue-600 hover:underline flex items-center gap-1"
+              >
+                <Download size={10} /> CSV
+              </button>
+              <span className="text-[10px] font-medium text-slate-400">{recipients.length} records</span>
+            </div>
           </div>
           <table className="w-full text-[11px]">
             <thead className="text-slate-400 border-b border-slate-100">
@@ -194,7 +217,12 @@ const Sidebar: React.FC<SidebarProps> = ({
                       className="rounded border-slate-300"
                     />
                   </td>
-                  <td className="py-2 font-mono text-slate-600">{formatAddress(r.address)}</td>
+                  <td className="py-2 font-mono text-slate-600 flex items-center gap-1">
+                    {formatAddress(r.address)}
+                    <button onClick={() => handleCopy(r.address)} className="opacity-0 group-hover:opacity-100 transition-opacity">
+                      {copied === r.address ? <CheckCircle2 size={10} className="text-green-500" /> : <Copy size={10} />}
+                    </button>
+                  </td>
                   <td className="py-2 text-right text-red-500 font-medium">{r.txn}</td>
                   <td className="py-2 text-right text-slate-700">{r.amount}</td>
                 </tr>
