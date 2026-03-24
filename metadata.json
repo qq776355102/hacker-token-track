@@ -1,0 +1,5 @@
+{
+  "name": "MistTrack Clone - Polygon Token Tracker",
+  "description": "Visualize token transfer paths on the Polygon network with detailed transaction analysis and relationship graphs.",
+  "requestFramePermissions": []
+}
